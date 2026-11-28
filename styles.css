@@ -338,3 +338,29 @@ textarea { resize: vertical; line-height: 1.6; }
   .question-editor-tools { flex-wrap: wrap; justify-content: flex-end; }
   .question-image { max-height: 300px; }
 }
+
+
+/* Quiz feedback-mode controls and immediate student feedback */
+.feedback-mode-field { margin: 16px 0 18px; max-width: 760px; }
+.feedback-mode-field > label { display: block; margin-bottom: 7px; color: var(--ink); font-size: 11px; font-weight: 700; }
+.feedback-mode-field select { width: 100%; min-height: 44px; padding: 10px 12px; border: 1px solid #dfe6df; border-radius: 7px; color: var(--ink); background: #fff; font: inherit; font-size: 12px; }
+.feedback-mode-field small { display: block; margin-top: 7px; color: var(--muted); font-size: 10px; line-height: 1.6; }
+.quiz-feedback-label { margin-top: 10px; color: #63766a; font-size: 9px; font-weight: 700; letter-spacing: .2px; }
+.quiz-mode-note { margin-top: 10px !important; padding: 10px 12px; border-left: 3px solid #8da995; border-radius: 0 6px 6px 0; color: #627268 !important; background: #f1f6f1; font-size: 11px !important; }
+.teacher-quiz-row { flex-wrap: wrap; }
+.mode-label { display: inline-flex; align-items: center; align-self: flex-start; padding: 5px 8px; border-radius: 20px; color: #5a6e62; background: #eff4ef; font-size: 8px; font-weight: 800; letter-spacing: .3px; }
+.student-option.correct-answer { border-color: #79aa86; color: #276a43; background: #edf7ef; }
+.student-option.selected-wrong { border-color: #d89991; color: #9d4842; background: #fcf0ee; }
+.student-feedback { margin-top: 13px; padding: 12px 14px; border: 1px solid transparent; border-radius: 7px; font-size: 11px; line-height: 1.65; white-space: pre-wrap; overflow-wrap: anywhere; }
+.student-feedback strong { margin-right: 4px; font-weight: 800; }
+.student-feedback.is-pending { color: #6b756e; border-color: #e3e9e2; background: #f7f9f6; }
+.student-feedback.is-error { color: #92544d; border-color: #efd5d1; background: #fdf4f2; }
+.student-feedback.is-correct { color: #286c45; border-color: #cde4d1; background: #eef7ef; }
+.student-feedback.is-incorrect { color: #8f4a43; border-color: #efd0cc; background: #fcf1ef; }
+.student-feedback span { white-space: pre-wrap; }
+.student-option input:disabled { cursor: not-allowed; }
+.student-option:has(input:disabled) { cursor: default; }
+@media (max-width: 600px) {
+  .feedback-mode-field { max-width: none; }
+  .feedback-mode-field select { font-size: 11px; }
+}
