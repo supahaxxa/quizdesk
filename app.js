@@ -10,6 +10,7 @@
     activeQuiz: null,
     activeQuestions: [],
     activeAttemptId: null,
+    feedbackMode: 'hidden',
     startedAt: null,
     timerHandle: null,
     quizRows: [],
@@ -119,7 +120,7 @@
     container.innerHTML = '<div class="loading-card">Loading available quizzes…</div>';
     const { data, error } = await state.client
       .from('quizzes')
-      .select('id,title,description,created_at,current_revision')
+      .select('id,title,description,created_at,current_revision,feedback_mode')
       .eq('is_published', true)
       .order('created_at', { ascending: false });
 
@@ -158,6 +159,7 @@
           <div class="quiz-card-top"><span class="quiz-symbol">${['✳', '⌁', '◇'][index % 3]}</span><span class="quiz-meta-pill">Available now</span></div>
           <h3>${escapeHtml(quiz.title)}</h3>
           <p>${escapeHtml(quiz.description || 'A multiple-choice assessment. Read each question carefully and submit when you are ready.')}</p>
+          <div class="quiz-feedback-label">${quiz.feedback_mode === 'immediate' ? 'Immediate feedback enabled' : 'Answers hidden during quiz'}</div>
           <div class="quiz-card-bottom"><span>${questionCount} question${questionCount === 1 ? '' : 's'}</span><button type="button" data-start-quiz="${escapeHtml(quiz.id)}">View quiz →</button></div>
         </article>`;
     }).join('');
@@ -185,7 +187,7 @@
     $('quiz-intro').innerHTML = `
       <div class="eyebrow"><span class="eyebrow-line"></span> STUDENT ASSESSMENT</div>
       <h1>${escapeHtml(quiz.title)}</h1>
-      <p>${escapeHtml(quiz.description || 'Answer every multiple-choice question. Your teacher will review your submission after you finish.')}</p>`;
+      <p>${escapeHtml(quiz.description || 'Answer every multiple-choice question. Your teacher will review your submission after you finish.')}</p><p class="quiz-mode-note">${quiz.feedback_mode === 'immediate' ? 'Immediate feedback is enabled: the correct answer will appear after you choose an option.' : 'Correct answers will remain hidden while you complete this quiz.'}</p>`;
     $('student-details-card').classList.remove('hidden');
     $('quiz-taking-area').classList.add('hidden');
     $('student-name').value = '';
@@ -220,9 +222,13 @@
     if (!result?.attempt_id || !result?.started_at) return showToast('The quiz session could not be started. Please try again.');
 
     state.activeAttemptId = result.attempt_id;
+    state.feedbackMode = result.feedback_mode === 'immediate' ? 'immediate' : 'hidden';
     state.startedAt = new Date(result.started_at).getTime();
     $('student-details-card').classList.add('hidden');
     $('quiz-taking-area').classList.remove('hidden');
+    $('quiz-answer-note').textContent = state.feedbackMode === 'immediate'
+      ? 'Choose an option to see the correct answer immediately. Your first selection for each question will be locked.'
+      : 'Your answers are not marked on screen. You can review them before submitting.';
     renderStudentQuestions();
     startTimer();
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -242,7 +248,82 @@
               <span><strong>${LETTERS[optionIndex]}.</strong> ${escapeHtml(option)}</span>
             </label>`).join('')}
         </div>
+        ${state.feedbackMode === 'immediate' ? '<div class="student-feedback hidden" data-feedback-panel role="status" aria-live="polite"></div>' : ''}
       </article>`).join('');
+    updateQuestionProgress();
+  }
+
+  async function checkImmediateAnswer(input) {
+    const card = input.closest('[data-question-card]');
+    if (!card || !state.client || !state.activeAttemptId) return;
+    if (card.dataset.feedbackState === 'pending' || card.dataset.feedbackState === 'done') return;
+
+    const questionId = card.dataset.questionCard;
+    const optionInputs = [...card.querySelectorAll('input[type="radio"]')];
+    const panel = card.querySelector('[data-feedback-panel]');
+    card.dataset.feedbackState = 'pending';
+    optionInputs.forEach((radio) => { radio.disabled = true; });
+    panel.className = 'student-feedback is-pending';
+    panel.textContent = 'Checking your answer…';
+
+    let feedbackResponse;
+    try {
+      feedbackResponse = await state.client.rpc('reveal_quiz_answer', {
+        p_attempt_id: state.activeAttemptId,
+        p_question_id: questionId,
+        p_selected_option_index: Number(input.value)
+      });
+    } catch (requestError) {
+      feedbackResponse = { data: null, error: requestError };
+    }
+    const { data, error } = feedbackResponse;
+
+    if (error) {
+      // Clear the choice so the student can retry. If the server recorded the first request
+      // but the response was interrupted, the RPC returns that original locked choice on retry.
+      card.dataset.feedbackState = '';
+      optionInputs.forEach((radio) => {
+        radio.disabled = false;
+        radio.checked = false;
+        radio.closest('.student-option')?.classList.remove('selected', 'correct-answer', 'selected-wrong');
+      });
+      panel.className = 'student-feedback is-error';
+      panel.textContent = 'We could not confirm this answer. Please select an option again to retry.';
+      updateQuestionProgress();
+      return;
+    }
+
+    const feedback = Array.isArray(data) ? data[0] : data;
+    const selectedIndex = Number(feedback?.selected_option_index);
+    const correctIndex = Number(feedback?.correct_option_index);
+    if (!Number.isInteger(selectedIndex) || !Number.isInteger(correctIndex)
+        || selectedIndex < 0 || correctIndex < 0
+        || selectedIndex >= optionInputs.length || correctIndex >= optionInputs.length) {
+      card.dataset.feedbackState = '';
+      optionInputs.forEach((radio) => { radio.disabled = false; });
+      panel.className = 'student-feedback is-error';
+      panel.textContent = 'Feedback could not be displayed. Please select an option again.';
+      return;
+    }
+
+    optionInputs.forEach((radio, index) => {
+      radio.checked = index === selectedIndex;
+      radio.disabled = true;
+      const label = radio.closest('.student-option');
+      label?.classList.toggle('selected', index === selectedIndex);
+      label?.classList.toggle('correct-answer', index === correctIndex);
+      label?.classList.toggle('selected-wrong', index === selectedIndex && selectedIndex !== correctIndex);
+    });
+
+    const isCorrect = Boolean(feedback.is_correct);
+    panel.className = `student-feedback ${isCorrect ? 'is-correct' : 'is-incorrect'}`;
+    if (isCorrect) {
+      panel.innerHTML = '<strong>Correct!</strong> You selected the right answer.';
+    } else {
+      const correctText = state.activeQuestions.find((question) => question.id === questionId)?.options?.[correctIndex] ?? '';
+      panel.innerHTML = `<strong>Not quite.</strong> Correct answer: <b>${LETTERS[correctIndex]}.</b> <span>${escapeHtml(correctText)}</span>`;
+    }
+    card.dataset.feedbackState = 'done';
     updateQuestionProgress();
   }
 
@@ -273,6 +354,26 @@
   async function submitStudentQuiz(event) {
     event.preventDefault();
     if (!state.client || !state.activeAttemptId) return;
+    if (state.feedbackMode === 'immediate') {
+      const pendingFeedback = state.activeQuestions.some((question) => {
+        const card = document.querySelector(`[data-question-card="${CSS.escape(question.id)}"]`);
+        return card?.dataset.feedbackState === 'pending';
+      });
+      if (pendingFeedback) {
+        showToast('Please wait until the answer feedback has appeared for the selected question.');
+        return;
+      }
+      const firstUnconfirmed = state.activeQuestions.find((question) => {
+        const card = document.querySelector(`[data-question-card="${CSS.escape(question.id)}"]`);
+        return card?.dataset.feedbackState !== 'done';
+      });
+      if (firstUnconfirmed) {
+        showToast('Please select an option and receive feedback for every question before submitting.');
+        document.querySelector(`[data-question-card="${CSS.escape(firstUnconfirmed.id)}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        return;
+      }
+    }
+
     const answers = state.activeQuestions.map((question) => {
       const selected = document.querySelector(`input[name="question-${CSS.escape(question.id)}"]:checked`);
       return selected ? {
@@ -307,6 +408,9 @@
     stopTimer();
     const elapsed = Math.max(0, Math.floor((Date.now() - state.startedAt) / 1000));
     $('submitted-meta').innerHTML = `<span>${escapeHtml($('student-name').value.trim())}</span><span>${state.activeQuestions.length} questions</span><span>${formatDuration(elapsed)} elapsed</span>`;
+    $('submitted-message').textContent = state.feedbackMode === 'immediate'
+      ? 'Your answers have been submitted successfully. You received immediate feedback while answering; your final score is available to your teacher.'
+      : 'Your answers have been submitted successfully. Your teacher can now review your work. No score or answer feedback is shown here.';
     showView('submitted-view');
   }
 
@@ -352,7 +456,7 @@
     $('teacher-submission-list').innerHTML = '<div class="loading-card">Loading submissions…</div>';
 
     const [quizResult, attemptResult] = await Promise.all([
-      state.client.from('quizzes').select('id,title,description,is_published,created_at,current_revision').eq('created_by', state.user.id).order('created_at', { ascending: false }),
+      state.client.from('quizzes').select('id,title,description,is_published,created_at,current_revision,feedback_mode').eq('created_by', state.user.id).order('created_at', { ascending: false }),
       state.client.from('attempts').select('id,quiz_id,student_name,student_code,contact,submitted_at,elapsed_seconds,score,total_questions').not('submitted_at', 'is', null).order('submitted_at', { ascending: false }).limit(100)
     ]);
 
@@ -385,7 +489,7 @@
       <article class="teacher-quiz-item">
         <div class="teacher-quiz-row">
           <div><h4>${escapeHtml(quiz.title)}</h4><p>Created ${formatDate(quiz.created_at)}</p></div>
-          <span class="status-label ${quiz.is_published ? '' : 'draft'}">${quiz.is_published ? 'Published' : 'Draft'}</span>
+          <span class="status-label ${quiz.is_published ? '' : 'draft'}">${quiz.is_published ? 'Published' : 'Draft'}</span><span class="mode-label">${quiz.feedback_mode === 'immediate' ? 'Immediate feedback' : 'Hidden answers'}</span>
         </div>
         <div class="item-actions" style="margin-top:10px;justify-content:flex-start">
           <button class="small-action" type="button" data-edit-quiz="${escapeHtml(quiz.id)}">Edit</button>
@@ -439,15 +543,30 @@
     await refreshTeacherData();
   }
 
+  function updateFeedbackModeDescription() {
+    const mode = $('quiz-feedback-mode')?.value || 'hidden';
+    $('feedback-mode-description').textContent = mode === 'immediate'
+      ? 'After a student selects an option, the correct answer is shown immediately and that question’s first selection is locked.'
+      : 'Students will not receive right-or-wrong feedback while answering. Correct answers stay hidden until the teacher reviews the submission.';
+    const modeDescription = mode === 'immediate'
+      ? 'Students will see the correct answer immediately after choosing an option.'
+      : 'Students will not see the answer key while completing this quiz.';
+    const revisionNote = state.editingQuizId
+      ? ' Changes create a new quiz revision; previous submissions remain attached to their original version.'
+      : '';
+    $('quiz-form-subtitle').textContent = modeDescription + revisionNote;
+  }
+
   function openCreateQuiz() {
     state.editingQuizId = null;
     state.draftQuestionCount = 0;
     $('quiz-title').value = '';
     $('quiz-description').value = '';
     $('quiz-publish').checked = true;
+    $('quiz-feedback-mode').value = 'hidden';
     $('question-builder').innerHTML = '';
     $('quiz-form-title').textContent = 'Build a new quiz.';
-    $('quiz-form-subtitle').textContent = 'Add your questions and choose the correct option. Students will not see the answer key.';
+    updateFeedbackModeDescription();
     $('save-quiz-button').innerHTML = 'Save quiz <span aria-hidden="true">→</span>';
     addQuestionEditor();
     setMessage('create-quiz-message', '');
@@ -466,7 +585,7 @@
     setMessage('create-quiz-message', '');
 
     const quizResult = await state.client.from('quizzes')
-      .select('id,title,description,is_published,current_revision')
+      .select('id,title,description,is_published,current_revision,feedback_mode')
       .eq('id', quizId).eq('created_by', state.user.id).maybeSingle();
 
     if (quizResult.error || !quizResult.data) {
@@ -489,6 +608,8 @@
     $('quiz-title').value = fullQuiz.title || '';
     $('quiz-description').value = fullQuiz.description || '';
     $('quiz-publish').checked = Boolean(fullQuiz.is_published);
+    $('quiz-feedback-mode').value = fullQuiz.feedback_mode === 'immediate' ? 'immediate' : 'hidden';
+    updateFeedbackModeDescription();
     $('question-builder').innerHTML = '';
 
     (questionResult.data || []).forEach((question) => {
@@ -680,7 +801,8 @@
       p_title: title,
       p_description: description,
       p_is_published: $('quiz-publish').checked,
-      p_questions: questions
+      p_questions: questions,
+      p_feedback_mode: $('quiz-feedback-mode').value
     };
     if (isEditing) rpcArgs.p_quiz_id = state.editingQuizId;
 
@@ -813,15 +935,16 @@
       if (!event.target.matches('[data-question-image]')) return;
       uploadQuestionImage(event.target.closest('[data-question-editor]'), event.target);
     });
+    $('quiz-feedback-mode').addEventListener('change', updateFeedbackModeDescription);
     $('create-quiz-form').addEventListener('submit', saveQuiz);
     $('quiz-back-button').addEventListener('click', openHome);
     $('start-quiz-form').addEventListener('submit', startQuiz);
     $('student-answer-form').addEventListener('change', (event) => {
-      if (event.target.matches('input[type="radio"]')) {
-        event.target.closest('.student-options').querySelectorAll('.student-option').forEach((label) => label.classList.remove('selected'));
-        event.target.closest('.student-option').classList.add('selected');
-        updateQuestionProgress();
-      }
+      if (!event.target.matches('input[type="radio"]')) return;
+      event.target.closest('.student-options').querySelectorAll('.student-option').forEach((label) => label.classList.remove('selected'));
+      event.target.closest('.student-option').classList.add('selected');
+      updateQuestionProgress();
+      if (state.feedbackMode === 'immediate') checkImmediateAnswer(event.target);
     });
     $('student-answer-form').addEventListener('submit', submitStudentQuiz);
     $('detail-back-button').addEventListener('click', () => showView('teacher-view'));
