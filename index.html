@@ -9,10 +9,10 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="styles.css?v=3">
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="config.js"></script>
-  <script src="app.js" defer></script>
+  <script src="app.js?v=3" defer></script>
 </head>
 <body>
   <div class="site-shell">
@@ -32,12 +32,12 @@
         <div class="hero-copy">
           <div class="eyebrow"><span class="eyebrow-line"></span> LEARN · PRACTISE · IMPROVE</div>
           <h1>Make every<br><span>answer count.</span></h1>
-          <p class="hero-description">Choose a quiz, focus on your answers, and submit when you are ready. Your teacher will review your work afterwards.</p>
+          <p class="hero-description">Choose a quiz, answer at your own pace, and submit when you are ready. Feedback settings are chosen by your teacher.</p>
           <div class="hero-actions">
             <button class="button button-primary" id="browse-quizzes-button" type="button">Explore quizzes <span aria-hidden="true">↗</span></button>
             <button class="text-button" id="hero-teacher-button" type="button">I'm a teacher <span aria-hidden="true">→</span></button>
           </div>
-          <div class="hero-footnote"><span class="tiny-check">✓</span> No instant right-or-wrong feedback during a quiz</div>
+          <div class="hero-footnote"><span class="tiny-check">✓</span> Feedback follows each quiz’s settings</div>
         </div>
         <div class="hero-art" aria-hidden="true">
           <div class="art-orbit orbit-one"></div>
@@ -121,6 +121,7 @@
         <div class="form-card">
           <div class="form-card-heading"><span class="step-number">01</span><div><h3>Quiz details</h3><p>Give your assessment a clear title.</p></div></div>
           <div class="field-grid"><label>Quiz title<input id="quiz-title" type="text" maxlength="100" required placeholder="e.g. Chapter 03 — Algebra"></label><label class="field-span">Description <span class="optional-label">Optional</span><textarea id="quiz-description" rows="3" maxlength="500" placeholder="A short note about this quiz…"></textarea></label></div>
+          <div class="feedback-mode-field"><label for="quiz-feedback-mode">Answer feedback mode</label><select id="quiz-feedback-mode"><option value="hidden">Hidden answers — students will not see correct answers during the quiz</option><option value="immediate">Immediate feedback — show the correct answer after each selection</option></select><small id="feedback-mode-description">Students will not receive right-or-wrong feedback, even after selecting an option.</small></div>
           <label class="publish-toggle"><input id="quiz-publish" type="checkbox" checked><span class="toggle-ui"></span><span><strong>Publish immediately</strong><small>Students can see and start this quiz as soon as it is saved.</small></span></label>
         </div>
         <div class="form-card questions-form-card">
@@ -147,7 +148,7 @@
       <div id="quiz-taking-area" class="hidden">
         <div class="quiz-progress-header"><div><span class="panel-kicker">YOUR ASSESSMENT</span><strong id="question-progress-label">Question 1 of 1</strong></div><div class="timer-box"><span class="timer-icon">◷</span><span id="quiz-timer">00:00</span><small>ELAPSED</small></div></div>
         <div class="progress-track"><i id="quiz-progress-bar"></i></div>
-        <form id="student-answer-form"><div id="student-question-list"></div><div class="quiz-submit-row"><p class="privacy-note">Your answers are not marked on screen. You can review them before submitting.</p><button class="button button-primary" id="submit-quiz-button" type="submit">Submit quiz <span aria-hidden="true">→</span></button></div></form>
+        <form id="student-answer-form"><div id="student-question-list"></div><div class="quiz-submit-row"><p class="privacy-note" id="quiz-answer-note">Your answers are not marked on screen. You can review them before submitting.</p><button class="button button-primary" id="submit-quiz-button" type="submit">Submit quiz <span aria-hidden="true">→</span></button></div></form>
       </div>
     </section>
 
@@ -160,7 +161,7 @@
       <div class="success-card">
         <div class="success-icon">✓</div><div class="eyebrow centered-eyebrow">SUBMISSION RECEIVED</div>
         <h1>Well <span>done.</span></h1>
-        <p>Your answers have been submitted successfully. Your teacher can now review your work. No score or answer feedback is shown here.</p>
+        <p id="submitted-message">Your answers have been submitted successfully. Your teacher can now review your work. No score or answer feedback is shown here.</p>
         <div class="submitted-meta" id="submitted-meta"></div>
         <button class="button button-primary" id="return-home-button" type="button">Return to quizzes <span aria-hidden="true">→</span></button>
       </div>
