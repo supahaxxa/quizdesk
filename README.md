@@ -1,6 +1,13 @@
-# QuizDesk — GitHub Pages + Supabase (v2)
+# QuizDesk — GitHub Pages + Supabase (v3)
 
 QuizDesk is a static, responsive multiple-choice quiz application. The website is plain HTML, CSS and JavaScript and can be hosted on **GitHub Pages**. Supabase provides the shared PostgreSQL database, teacher authentication and question-image storage.
+
+## What's new in v3
+
+- **Two teacher-controlled feedback modes:** Hidden answers (the existing behavior) or immediate feedback (show the correct option as soon as each student selects an answer).
+- **First selection is locked in immediate mode:** after the database returns feedback, the answer cannot be changed. The database also stores the first choice so repeated requests cannot be used to try different options.
+- **Secure feedback RPC:** students cannot read the answer-key table or the feedback-record table directly. A server-side function returns the correct option only for a valid, active attempt of a quiz configured for immediate feedback.
+- **Mode is snapshotted at quiz start:** editing a quiz creates a new revision; in-progress and historical attempts keep the mode they started with.
 
 ## What's new in v2
 
@@ -27,8 +34,9 @@ quizdesk/
 ├── styles.css                 # Responsive styling
 ├── app.js                     # Browser logic, quiz editing, image upload and Supabase calls
 ├── config.js                  # Supabase URL + public publishable/anon key
-├── supabase-schema.sql        # Complete schema for a new installation (v1 + v2)
+├── supabase-schema.sql        # Complete schema for a new installation (v1 + v2 + v3)
 ├── supabase-migration-v2.sql  # Upgrade an existing v1 QuizDesk database to v2
+├── supabase-migration-v3.sql  # Upgrade an existing v2 database to v3 feedback modes
 ├── .nojekyll                  # Prevents GitHub Pages/Jekyll processing
 ├── .gitignore
 └── README.md
@@ -60,6 +68,16 @@ quizdesk/
 5. Do not run the v1 schema file again after migration. The migration adds revision tracking, image support, storage setup, updated RPC functions and policies without deleting previous submissions.
 
 The SQL migration creates the `quiz-question-images` public Storage bucket and teacher-only upload/update/delete policies automatically. No separate manual bucket creation is required.
+
+**For an existing QuizDesk v2 database (the version with editing, reordering and question images):**
+
+1. Make a database backup first.
+2. Open Supabase **SQL Editor → New query**.
+3. Copy the entire contents of `supabase-migration-v3.sql` into the editor.
+4. Run it once. Existing quizzes and attempts default to `hidden` mode, so their behavior is unchanged.
+5. Do not rerun the v1 schema or v2 migration.
+
+For an existing v1 database, apply v2 first and then v3. For a brand-new project, run the updated `supabase-schema.sql` once; it includes the v1, v2 and v3 setup layers.
 
 ### C. Create your teacher account
 
@@ -142,6 +160,10 @@ In Supabase, open **Authentication → URL Configuration**:
 - Add the same address to the allowed **Redirect URLs** list.
 
 The current email/password login does not depend on an OAuth redirect, but setting the site URL is recommended for Auth configuration and future account features.
+
+## Using the v3 feedback modes
+
+When creating or editing a quiz, choose **Hidden answers** or **Immediate feedback** from the Answer feedback mode selector. Hidden mode preserves the previous behavior: the student sees no correctness information during the quiz. Immediate mode checks each first selection and shows whether it is correct; if it is wrong, the correct option is highlighted and named immediately. The first selection for each question is locked after feedback appears. This mode does not show a final score on the student confirmation screen.
 
 ## Using the v2 features
 
